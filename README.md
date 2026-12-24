@@ -36,6 +36,8 @@ use UTC and retain their previous format.
 
 ## Install
 
+Development on `main` requires Python 3.11 or newer.
+
 ```bash
 pip install dataframe-timeseries-mon
 ```
@@ -358,64 +360,22 @@ Portfolio context:
 A small CLI is included that renders the current monitoring post from environment variables:
 
 ```bash
-dfmon-post --text
+python -m dataframe_timeseries_mon.cli --text
 ```
 
 The CLI does not send notifications; it only renders output.
 
 ---
 
-## Examples
+## Releases
 
-From a checked-out repo:
+GitHub Actions builds a wheel and source distribution and tests the installed packages.
+On `main`, Release Please collects conventional commits in a release PR.
+The release bot merges its tested version update. The tagged release workflow
+publishes the tested artifacts to PyPI using Trusted Publishing.
 
-```bash
-python examples/01_df_window_basic.py
-python examples/03_integration_any_alarm.py
-```
-
----
-
-## Packaging / publishing (twine)
-
-This repo includes helper scripts under `tools/`.
-
-### Build
-
-```bash
-./tools/build_dist.sh
-```
-
-### Verify wheel install/import
-
-```bash
-./tools/verify_install.sh
-```
-
-### Upload to TestPyPI
-
-```bash
-export TWINE_USERNAME='__token__'
-export TWINE_PASSWORD='pypi-TESTPYPI_TOKEN_HERE'
-./tools/publish_testpypi.sh
-```
-
-### Upload to PyPI
-
-```bash
-export TWINE_USERNAME='__token__'
-export TWINE_PASSWORD='pypi-PYPI_TOKEN_HERE'
-./tools/publish_pypi.sh
-```
-
----
-
-## Versioning
-
-- Bump `project.version` in `pyproject.toml` for every release.
-- This distribution intentionally preserves the two top-level legacy modules as stable import targets.
-
----
+Run **Actions → Test and release → Run workflow** with an empty release tag for a CI-only run.
+To retry publication, select `main` and enter the existing release tag.
 
 ## License
 
