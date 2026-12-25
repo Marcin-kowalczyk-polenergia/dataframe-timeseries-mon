@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "Dataframe-timeseries-mon"
-version = "1.0.2"
+version = "1.0.3"
 description = "Extract hourly windows from pandas DataFrames and report missing readings through text or HTML monitoring summaries."
 readme = "README.md"
 requires-python = ">=3.11"
