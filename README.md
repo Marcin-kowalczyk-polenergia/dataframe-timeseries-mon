@@ -1,382 +1,168 @@
 # dataframe-timeseries-mon
 
-A small, dependency-light toolkit built around two complementary components:
+Extract an ordered list of hourly readings from a pandas DataFrame, even when
+the rows arrive out of order or the window crosses midnight. A monitoring job
+can also record missing hours, take a snapshot of the input and render a text
+or HTML status report.
 
-1. **DataFrame time-window extraction** (`PBM_SUPPORT_DF_WINDOW`)
-   - Extract an ordered, fixed-length hour window from a pandas DataFrame.
-   - Robust coercion (`auto` / `float` / `raw`) and a diagnostic engine.
-   - Optional “alert bridge” that can publish a visible monitoring signal when diagnostics fail.
+## Installation
 
-2. **Environment-variable monitoring integration layer** (`alerting_subsystem`)
-   - A transport-agnostic monitoring convention based on environment variables.
-   - Cache + aggregation helpers and a human-readable “post” renderer (text or HTML).
-   - A simple external-exception backstop channel.
-
-The modules can be used independently, but they are designed to work well together:
-
-- `PBM_SUPPORT_DF_WINDOW` can emit diagnostics **and** (optionally) publish a safe monitoring signal via cache envvars.
-- `alerting_subsystem` can aggregate those cache signals and format a post, without any dependency on a notification system.
-
-This distribution ships:
-
-- Legacy top-level modules (backward compatible import paths):
-  - `PBM_SUPPORT_DF_WINDOW.py`
-  - `alerting_subsystem.py`
-- A conventional wrapper package for normal imports:
-  - `dataframe_timeseries_mon`
-
----
-
-## Changes in 1.0.2
-
-Hourly time-axis checks now use `h` for compatibility with pandas 2.x and 3.x.
-Existing calls with `diag_time_freq="H"` still work. Other frequencies pass
-through to pandas unchanged. Automatically generated diagnostic names still
-use UTC and retain their previous format.
-
-## Install
-
-Development on `main` requires Python 3.11 or newer.
-
-```bash
-pip install dataframe-timeseries-mon
+```sh
+python -m pip install dataframe-timeseries-mon
 ```
 
-### Using an unpacked source archive
+With conda-forge, use `conda install -c conda-forge dataframe-timeseries-mon`.
+Import the package as `dataframe_timeseries_mon` in Python.
 
-If you cannot install the distribution, extract the source archive and add
-its `src/` directory to your Python import path. Keep `dataframe_timeseries_mon/`,
-`PBM_SUPPORT_DF_WINDOW.py` and `alerting_subsystem.py` together inside `src/`.
-The wrappers import both top-level modules. Install pandas separately in
-the same environment. For a standard pip installation, pip handles dependencies.
+This version requires Python 3.11 or newer. Version 1.0.2 supports Python 3.9
+and 3.10. The pip package requires pandas 1.5 or later.
 
-### Imports
+## Extract four hours across midnight
 
-Recommended imports:
+The input has readings for hours 0, 2 and 23. Ask for the four hours starting
+at 23 and the missing 01:00 reading keeps its place in the result.
 
 ```python
-import dataframe_timeseries_mon as dtm
+import pandas as pd
+from dataframe_timeseries_mon import df_to_ordered_window
+
+readings = pd.DataFrame({
+    "hour": [0, 2, 23],
+    "power_kw": [10, 14, 8],
+})
+window = df_to_ordered_window(
+    readings, hour_col="hour", value_col="power_kw",
+    start_hour=23, num_hours=4, output="float", diag_enable=False,
+)
+print(window)  # [8.0, 10.0, nan, 14.0]
 ```
 
-Backwards-compatible imports (also supported):
+`diag_enable=False` is useful when you only need the list. Diagnostics are on
+by default and expect a 24-row input. The output window is separately capped
+at **six hours** by default. To request all 24, pass `num_hours=24` and
+`OVERRIDE_TO_6HR=False`.
+
+| To choose | Parameters |
+| --- | --- |
+| Which values to read | `value_col` accepts a column name or a zero-based column position. |
+| Where the hours come from | Supply `hour_col` for explicit labels. With no hour column, the default recognizes a datetime index or a unique integer index in range. Set `use_index_as_hour=True` to choose the index explicitly. For row positions, pass `use_index_as_hour=False` and set `base_hour` to the hour of the first row. |
+| How the window wraps | `start_hour` wraps modulo `period` (default 24). `fill_missing` supplies the value for an absent hour before output conversion. |
+| How values are converted | `output="auto"` preserves booleans, recognizes yes/no and true/false strings, and treats numeric 0/1 as booleans when the entire non-null column is binary. Use `"float"` for numeric output or `"raw"` for original values. |
+| What to do on conversion failure | `invalid="nan"` is the default. Choose `"keep"` to retain the input or `"raise"` to propagate the error. |
+
+## Turn a missing hour into a monitoring signal
+
+With the same `readings` DataFrame, enable hour coverage checks and give the
+diagnostic a stable name. Here we expect a partial input, so we disable the
+24-row check. The missing hour still triggers the diagnostic.
+
+```python
+import os
+import dataframe_timeseries_mon as dtm
+
+dtm.df_to_ordered_window(
+    readings, hour_col="hour", value_col="power_kw", start_hour=23, num_hours=4,
+    diag_expected_rows=None, diag_strict_hours_coverage=True,
+    diag_namespace="METER", diag_name="POWER", portfolio_env_var=None,
+    diag_dump_df_on_alarm=False,
+)
+print(os.environ["PBM_TRAP_METER_POWER_DFWIN"])   # ALRM
+print(os.environ["PBM_CACHE_PCPOL_OZE_OVERALL"])  # CAUT
+```
+
+The first key describes this call. Its `_D` companion contains diagnostic
+detail. Supplying both `diag_namespace` and `diag_name` lets later calls update
+the same diagnostic. By default the name is generated per call. The second
+key is the portfolio status consumed by monitoring. By
+default the bridge writes a caution for both `(PCPOL, OZE)` and `(PCAGR, OZE)`.
+Use `alert_bridge_enable=False` to keep diagnostics local to their own keys.
+For a strict timestamp axis, pass `diag_time_col` with the timestamp column.
+The default hourly check starts at midnight and checks order, duplicates and gaps.
+Both `"h"` and the older `"H"` are accepted in `diag_time_freq`.
+
+For routing, `alert_bridge_targets` adds explicit portfolio/kind pairs.
+`alert_bridge_pfs` and `alert_bridge_kinds` add all combinations of their
+values. To use only one standard pair such as `("PCPOL", "OZE")`, supply it
+as a one-element list and set both `alert_bridge_include_default_fanout=False`
+and `alert_bridge_include_env_pf=False`. Empty or unrecognized routes fall
+back to the standard portfolios unless explicitly allowed.
+
+## Take a snapshot and render a report
+
+This standalone example records a healthy reading for one portfolio and
+checks the same portfolio and data kind. A missing cache is itself a caution
+when `include_caut=True`, so choose the groups your job actually populates.
+
+```python
+import pandas as pd
+import dataframe_timeseries_mon as dtm
+
+sample = pd.DataFrame({"position": [12.5]})
+dtm.external_reset(iter_tag="meter-run")
+with dtm.external_passthru(stage="meter"):
+    message, overall = dtm.snapshot_cache_log(
+        pf="PCPOL", kind="OZE", df=sample,
+        col_specs=[("position", ("position",))],
+        status="OK", desc="Meter reading received", log_always=False,
+    )
+
+groups = {"pfs": ("PCPOL",), "kinds": ("OZE",)}
+print(overall, dtm.any_alarm(**groups))  # OK False in a fresh process
+report = dtm.build_post_text_from_cache(**groups, as_html=False)
+```
+
+`external_reset` starts the iteration and clears helper alarms by default.
+An exception inside `external_passthru` records the stage and propagates to
+the caller. `alarm_passthru` is the legacy backstop. `snapshot_cache_log`
+returns the formatted message and overall status. Built-in column
+specifications include `COL_SPECS_OZE` and `COL_SPECS_RB`.
+
+Use `as_html=True, html_doc=True` for a complete HTML report. The CLI can
+read the same state if it inherits the environment of the process that wrote
+it. A new shell has its own environment.
+
+```sh
+python -m dataframe_timeseries_mon.cli --text
+python -m dataframe_timeseries_mon.cli --html --html-doc
+```
+
+## Monitoring variables
+
+| Environment variable | Purpose |
+| --- | --- |
+| `PBM_TRAP_{PF}_{KIND}` and its `_D` key | Input status and description for a portfolio and data kind. `PBM_TRAP_PORTFOLIO` supplies optional portfolio context. |
+| `PBM_CACHE_{PF}_{KIND}_*` | Last computed status (`OVERALL`), time (`TS`), trap state (`TRAP`), description (`DESC`) and data (`DATA`). |
+| `PBM_LAST_{PF}_{KIND}_*` and `PBM_HELPER_LAST_{PF}_{KIND}_*` | Snapshot or helper-alarm text (`TEXT`) and timestamp (`TS`). |
+| `PBM_EXTERNAL_*` | Iteration (`ITER`), state (`STATE`), last exception or recovery text (`LAST_TEXT`) and timestamp (`LAST_TS`). Legacy `PBM_DRIVEBY_*` keys mirror the external channel. |
+| `PBM_DATA_TIME_MODE` | `omit` (default) omits time columns from snapshots, `hm` renders hours and minutes, and other values keep their string representation. |
+| `PBM_POST_FORMAT` and `PBM_POST_HTML_DOC` | Default report format and document wrapping. Set them to `text` and `0` for plain output, or pass explicit options to the API or CLI. |
+
+## Existing scripts and unpacked installations
+
+`df_to_ordered_window` and `df_to_ordered_window_API` refer to the same
+function. The original top-level modules still ship alongside the wrapper.
 
 ```python
 from PBM_SUPPORT_DF_WINDOW import df_to_ordered_window_API
 import alerting_subsystem
 ```
 
----
-
-## Quick start
-
-### 1) Extract an ordered hour window from a DataFrame
-
-```python
-from PBM_SUPPORT_DF_WINDOW import df_to_ordered_window_API
-
-window = df_to_ordered_window_API(
-    df=df,
-    value_col="position",
-    start_hour=0,
-    num_hours=24,
-    OVERRIDE_TO_6HR=False,   # IMPORTANT: default clamps to <= 6 hours
-)
-
-print(len(window), window[:6])
-```
-
-If your DataFrame has an hour column (recommended when rows may be missing or unordered):
-
-```python
-window = df_to_ordered_window_API(
-    df=df,
-    value_col="position",
-    hour_col="delivery_hour",  # values convertible to hour int (0-23), Timestamp, etc.
-    start_hour=8,
-    num_hours=6,
-)
-```
-
-### 2) Surface issues via monitoring aggregation
-
-`alerting_subsystem` reads environment variables. A common operational pattern is:
-
-- call `external_reset()` at the start of an iteration (clears helper alarms and resets the external exception channel)
-- run your pipeline under `external_passthru(stage=...)` (records uncaught exceptions into the external channel)
-- use `any_alarm(include_caut=True)` as the final gate
-- render a post with `build_post_text_from_cache(...)`
-
-```python
-import alerting_subsystem as als
-
-als.external_reset(iter_tag="RUN_001")
-
-with als.external_passthru(stage="MAIN"):
-    # your pipeline code here
-    ...
-
-if als.any_alarm(include_caut=True):
-    post = als.build_post_text_from_cache(as_html=False)
-    print(post)
-```
-
-### 3) Integrated behavior: DFWIN diagnostics can become monitoring `CAUT`
-
-`PBM_SUPPORT_DF_WINDOW.df_to_ordered_window_API(...)` runs diagnostics by default.
-If diagnostics fail, it can publish a monitoring cache signal so that `any_alarm(include_caut=True)` becomes `True`.
-
-Default bridge behavior (safe fanout):
-
-- Publishes **CAUT** into cache keys for kind `OZE` for BOTH portfolios:
-  - `(PCPOL, OZE)` and `(PCAGR, OZE)`
-
-This default is chosen to avoid “going nowhere” with the default `any_alarm()` scan.
-
----
-
-## Wrapper package (`dataframe_timeseries_mon`)
-
-The wrapper exists solely for conventional imports. It does not change behavior.
-
-```python
-import dataframe_timeseries_mon as dtm
-
-# df-window API
-w = dtm.df_to_ordered_window_API(df=df, value_col="position", start_hour=0, num_hours=24, OVERRIDE_TO_6HR=False)
-
-# monitoring API
-if dtm.any_alarm(include_caut=True):
-    print(dtm.build_post_text_from_cache(as_html=False))
-```
-
-Exports:
-
-- `dtm.df_to_ordered_window_API` (alias: `dtm.df_to_ordered_window`)
-- `dtm.any_alarm`, `dtm.snapshot_cache_log`, `dtm.build_post_text_from_cache`, `dtm.external_reset`, `dtm.external_passthru`, etc.
-
----
-
-## DataFrame window extraction (`PBM_SUPPORT_DF_WINDOW`)
-
-### Function
-
-- `PBM_SUPPORT_DF_WINDOW.df_to_ordered_window_API(...) -> list`
-
-### Core parameters
-
-- `df`: pandas DataFrame
-- `value_col`: column name (or integer positional index)
-- `start_hour`: starting hour for the window (modulo `period`, default `24`)
-- `num_hours`: requested length
-
-### Important defaults
-
-- `OVERRIDE_TO_6HR=True` clamps `num_hours` to `<= max_override_hours` (default `6`).
-  - For a full-day window, pass `OVERRIDE_TO_6HR=False`.
-
-### Hour alignment modes (choose one)
-
-1. `hour_col="..."` (recommended): map hours from a DataFrame column
-2. `use_index_as_hour=True`: map hours from the DataFrame index
-3. otherwise, positional extraction uses `base_hour` (default `0`)
-
-Notes:
-
-- If `hour_col` is set or `use_index_as_hour=True`, missing hours can be detected and optionally enforced.
-- `period` defaults to 24 and is used for modulo wrapping.
-
-### Output / coercion
-
-`output="auto"` (default):
-
-- preserves booleans
-- parses boolean-like strings ("true/false", "yes/no") if enabled
-- treats `0/1` as boolean **only** if the entire non-null value set is binary-only
-- otherwise coerces to float
-
-Other modes:
-
-- `output="float"`: always float coercion
-- `output="raw"`: no coercion
-
-Invalid value policy (`invalid=`):
-
-- `"nan"` (default): coercion failures produce `nan`
-- `"keep"`: keep original value
-- `"raise"`: raise exception
-
-### Diagnostics
-
-Diagnostics are enabled by default (`diag_enable=True`). When enabled:
-
-- a diagnostic envvar pair is set per call:
-  - `<DIAG_BASE_KEY>` is set to `OK` or `ALRM`
-  - `<DIAG_BASE_KEY>_D` contains a readable detail string (including meta)
-- logging markers are emitted via `logging` (WARNING level by default)
-
-Stable diagnostic key naming (recommended for dashboards):
-
-```python
-_ = df_to_ordered_window_API(
-    df=df,
-    value_col="position",
-    start_hour=0,
-    num_hours=24,
-    OVERRIDE_TO_6HR=False,
-    diag_namespace="OZE",
-    diag_name="POSITIONS",
-)
-```
-
-If you do not specify `diag_namespace` / `diag_name`, unique keys are generated per call to avoid collisions.
-
-Strict time-axis validation (optional):
-
-- `diag_time_col="cet_datetime"` enables a strict monotonic hourly axis check.
-- `diag_expected_rows=24` enforces row count (set `None` to disable).
-
-Strict hour coverage (optional):
-
-- `diag_strict_hours_coverage=True` can enforce that every requested hour is present when hour mapping is used.
-
-### Alert bridge (DFWIN -> monitoring cache)
-
-When diagnostics are enabled, the alert bridge is enabled by default.
-
-- Default behavior publishes **CAUT** via `PBM_CACHE_*` keys (not via trap keys).
-- Disable explicitly with `alert_bridge_enable=False`.
-- Route explicitly with:
-  - `alert_bridge_targets=[("PCPOL","OZE")]`, or
-  - `alert_bridge_pfs=[...], alert_bridge_kinds=[...]` (cross-product)
-
-The bridge is designed to be safe by default:
-
-- If routing would otherwise “go nowhere”, safe defaults are added unless you explicitly allow it.
-
----
-
-## Monitoring integration (`alerting_subsystem`)
-
-### What it does
-
-- Defines a monitoring convention via environment variables.
-- Aggregates state and determines whether anything is not OK (`any_alarm`).
-- Snapshots a small set of DataFrame columns into cache keys (`snapshot_cache_log`).
-- Renders a “post” for downstream notification systems (text or HTML).
-- Provides an external exception backstop channel (`external_passthru`).
-
-### Typical usage
-
-Snapshot a DataFrame into the cache (and also cache a rendered snapshot text):
-
-```python
-import alerting_subsystem as als
-
-msg, overall = als.snapshot_cache_log(
-    pf="PCPOL",
-    kind="OZE",
-    df=df,
-    col_specs=als.COL_SPECS_OZE,
-)
-
-print("overall:", overall)
-print(msg)
-```
-
-Render a post from the cache (human-readable, suitable for sending via email/Teams/etc.):
-
-```python
-post_text = als.build_post_text_from_cache(as_html=False)
-post_html = als.build_post_text_from_cache(as_html=True, html_doc=True)
-```
-
-### Key state families
-
-Trap inputs (external force):
-
-- `PBM_TRAP_{PF}_{KIND}` : `OK` / `ALRM` / missing
-- `PBM_TRAP_{PF}_{KIND}_D` : descriptor text
-
-Cache outputs (computed status):
-
-- `PBM_CACHE_{PF}_{KIND}_TS`
-- `PBM_CACHE_{PF}_{KIND}_OVERALL` : `OK` / `CAUT` / `ALRM`
-- `PBM_CACHE_{PF}_{KIND}_TRAP`
-- `PBM_CACHE_{PF}_{KIND}_DESC`
-- `PBM_CACHE_{PF}_{KIND}_DATA`
-
-Snapshot text:
-
-- `PBM_LAST_{PF}_{KIND}_TEXT`
-- `PBM_LAST_{PF}_{KIND}_TS`
-
-Helper alarm text:
-
-- `PBM_HELPER_LAST_{PF}_{KIND}_TEXT`
-- `PBM_HELPER_LAST_{PF}_{KIND}_TS`
-
-External exception channel:
-
-- `PBM_EXTERNAL_STATE` (`OK` / `ALRM`)
-- `PBM_EXTERNAL_ITER`
-- `PBM_EXTERNAL_LAST_TEXT`
-- `PBM_EXTERNAL_LAST_TS`
-
-Legacy mirror keys are also written/read (`PBM_DRIVEBY_*`).
-
-### Environment controls
-
-Time column handling in snapshots:
-
-- `PBM_DATA_TIME_MODE` controls how time columns are included in snapshot data.
-  - `omit` (default): omit time columns (`CET Delivery Start`, `cet_datetime`)
-  - `hm`: include time columns but formatted as `HH:MM`
-  - any other value: include raw string values
-
-Post formatting:
-
-- `PBM_POST_FORMAT` controls default post format
-  - values like `html/htm/true/1/yes` enable HTML
-  - otherwise text
-- `PBM_POST_HTML_DOC` controls whether HTML output is a full HTML document
-  - `1/true/yes/on` enables full document wrapping
-
-Portfolio context:
-
-- `PBM_TRAP_PORTFOLIO` is the conventional portfolio envvar used in multiple places.
-
-### Common functions
-
-- `snapshot_cache_log(pf, kind, df, col_specs, ...) -> (text, overall)`
-- `any_alarm(pfs=("PCPOL","PCAGR"), kinds=("RB","OZE"), include_caut=True) -> bool`
-- `build_post_text_from_cache(...) -> str`
-- `external_reset(iter_tag=None, ...)` and `external_passthru(stage, iter_tag=None)`
-- `alarm_passthru`: context manager backstop that routes exceptions into the external channel
-
----
-
-## CLI
-
-A small CLI is included that renders the current monitoring post from environment variables:
-
-```bash
-python -m dataframe_timeseries_mon.cli --text
-```
-
-The CLI does not send notifications; it only renders output.
-
----
-
-## Releases
-
-GitHub Actions builds a wheel and source distribution and tests the installed packages.
-On `main`, Release Please collects conventional commits in a release PR.
-The release bot merges its tested version update. The tagged release workflow
-publishes the tested artifacts to PyPI using Trusted Publishing.
-
-Run **Actions → Test and release → Run workflow** with an empty release tag for a CI-only run.
-To retry publication, select `main` and enter the existing release tag.
-
-## License
-
-MIT. See `LICENSE`.
+When running directly from an unpacked source archive, put its `src/`
+directory on the import path and install pandas in that environment. Keep
+both top-level modules and the `dataframe_timeseries_mon/` directory together.
+
+## Project links
+
+[PyPI](https://pypi.org/project/dataframe-timeseries-mon/) ·
+[Source](https://github.com/Marcin-kowalczyk-polenergia/dataframe-timeseries-mon) ·
+[Issues](https://github.com/Marcin-kowalczyk-polenergia/dataframe-timeseries-mon/issues) ·
+[Changelog](https://github.com/Marcin-kowalczyk-polenergia/dataframe-timeseries-mon/blob/main/CHANGELOG.md) ·
+[MIT license](https://github.com/Marcin-kowalczyk-polenergia/dataframe-timeseries-mon/blob/main/LICENSE)
+
+Report Python or CLI issues upstream. For conda recipe and build changes, see
+the [conda-forge feedstock](https://github.com/conda-forge/dataframe-timeseries-mon-feedstock).
+
+For maintainers, Release Please collects changes on `main`. The release workflow
+tests installed distributions and publishes the tagged artifacts to PyPI with
+Trusted Publishing. In **Test and release → Run workflow**, leave the tag empty
+for a test run or select `main` and enter an existing release tag to retry publication.
