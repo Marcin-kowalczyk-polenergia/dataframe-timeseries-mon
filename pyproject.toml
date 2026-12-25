@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "Dataframe-timeseries-mon"
 version = "1.0.2"
-description = "DataFrame ordered-window extraction with diagnostics and an envvar-based monitoring integration layer"
+description = "Extract hourly windows from pandas DataFrames and report missing readings through text or HTML monitoring summaries."
 readme = "README.md"
 requires-python = ">=3.11"
 license = "MIT"
@@ -43,6 +43,7 @@ classifiers = [
 [project.urls]
 Source = "https://github.com/Marcin-kowalczyk-polenergia/dataframe-timeseries-mon"
 Issues = "https://github.com/Marcin-kowalczyk-polenergia/dataframe-timeseries-mon/issues"
+Changelog = "https://github.com/Marcin-kowalczyk-polenergia/dataframe-timeseries-mon/blob/main/CHANGELOG.md"
 
 [project.optional-dependencies]
 dev = ["build>=1.0", "twine>=5.0"]
