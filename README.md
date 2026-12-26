@@ -15,7 +15,9 @@ With conda-forge, use `conda install -c conda-forge dataframe-timeseries-mon`.
 Import the package as `dataframe_timeseries_mon` in Python.
 
 This version requires Python 3.11 or newer. Version 1.0.2 supports Python 3.9
-and 3.10. The pip package requires pandas 1.5 or later.
+and 3.10. This release requires pandas 2.0 or later on PyPI and conda-forge.
+If you need pandas 1.5, the last PyPI release supporting it is 1.0.3.
+The conda-forge build of 1.0.3 already required pandas 2.0.
 
 ## Extract four hours across midnight
 

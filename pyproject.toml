@@ -13,7 +13,7 @@ license-files = ["LICENSE"]
 authors = [{ name = "Marcin Kowalczyk" }]
 
 # PBM_SUPPORT_DF_WINDOW imports pandas at import-time.
-dependencies = ["pandas>=1.5"]
+dependencies = ["pandas>=2.0"]
 
 keywords = [
   "pandas",
