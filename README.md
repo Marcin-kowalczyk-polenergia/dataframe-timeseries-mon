@@ -14,7 +14,7 @@ python -m pip install dataframe-timeseries-mon
 With conda-forge, use `conda install -c conda-forge dataframe-timeseries-mon`.
 Import the package as `dataframe_timeseries_mon` in Python.
 
-This package requires Python 3.11 or later and pandas 2.0 or later.
+This package requires Python 3.11 or later and pandas 2.2.2 or later.
 
 ## Extract four hours across midnight
 
@@ -136,19 +136,15 @@ python -m dataframe_timeseries_mon.cli --html --html-doc
 | `PBM_DATA_TIME_MODE` | `omit` (default) omits time columns from snapshots, `hm` renders hours and minutes, and other values keep their string representation. |
 | `PBM_POST_FORMAT` and `PBM_POST_HTML_DOC` | Default report format and document wrapping. Set them to `text` and `0` for plain output, or pass explicit options to the API or CLI. |
 
-## Existing scripts and unpacked installations
+## Existing scripts
 
 `df_to_ordered_window` and `df_to_ordered_window_API` refer to the same
-function. The original top-level modules still ship alongside the wrapper.
+function. The installed package also provides the original top-level modules.
 
 ```python
 from PBM_SUPPORT_DF_WINDOW import df_to_ordered_window_API
 import alerting_subsystem
 ```
-
-When running directly from an unpacked source archive, put its `src/`
-directory on the import path and install pandas in that environment. Keep
-both top-level modules and the `dataframe_timeseries_mon/` directory together.
 
 ## Project links
 
