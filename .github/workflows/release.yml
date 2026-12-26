@@ -118,6 +118,7 @@ jobs:
           path: dist
       - name: Install at the declared pandas minimum
         if: matrix.pandas == 'minimum'
+        # The pandas 2.0.0 wheel uses the NumPy 1.x ABI.
         run: python -m pip install pytest 'numpy==1.24.4' 'pandas==2.0.0' dist/*.whl
       - name: Install with normally resolved dependencies
         if: matrix.pandas != 'minimum'
@@ -127,7 +128,9 @@ jobs:
         run: python -I -m dataframe_timeseries_mon.cli --text
       - name: Test installed wheel
         if: matrix.format == 'whl'
-        run: python -I -m pytest -q -rs tests
+        run: |
+          python -I -m pytest -q -rs tests
+          python -I ci/check_unpacked_imports.py src
       - name: Test installed source distribution using its packaged tests
         if: matrix.format == 'tar.gz'
         run: |
@@ -135,6 +138,7 @@ jobs:
           tar -xzf dist/*.tar.gz -C "$source_dir" --strip-components=1
           cd "$source_dir"
           python -I -m pytest -q -rs tests
+          python -I "$GITHUB_WORKSPACE/ci/check_unpacked_imports.py" src
   ci-passed:
     name: ci-passed
     needs: [build, test]
