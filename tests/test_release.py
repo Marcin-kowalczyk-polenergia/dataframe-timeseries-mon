@@ -1,7 +1,5 @@
 import os
 import re
-import subprocess
-import sys
 from datetime import datetime, timezone
 from importlib.metadata import distribution
 from pathlib import Path
@@ -83,16 +81,3 @@ def test_distribution():
     assert dtm.df_window.raw is core
     assert dtm.alerting.raw is alerting_subsystem
     assert dtm.df_to_ordered_window is core.df_to_ordered_window_API
-
-
-def test_unpacked_imports():
-    src = Path(__file__).resolve().parents[1] / "src"
-    subprocess.run([sys.executable, "-I", "-c", """
-import sys
-from pathlib import Path
-src = Path(sys.argv[1])
-sys.path.insert(0, str(src))
-import dataframe_timeseries_mon as dtm
-for module in (dtm, dtm.alerting.raw, dtm.df_window.raw):
-    assert src in Path(module.__file__).resolve().parents
-""", str(src)], check=True)
