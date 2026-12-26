@@ -22,7 +22,7 @@ concurrency:
 jobs:
   release:
     if: github.repository == 'Marcin-kowalczyk-polenergia/dataframe-timeseries-mon' && github.repository_id == '1510096758' && github.ref == 'refs/heads/main' && (github.event_name != 'push' || !github.event.created)
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
     environment: release-bot
     outputs:
       created: ${{ steps.release.outputs.release_created }}
@@ -67,7 +67,7 @@ jobs:
   dispatch:
     needs: release
     if: needs.release.outputs.created == 'true' && needs.release.outputs.tag != ''
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
     permissions:
       actions: write
     steps:
